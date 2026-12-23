@@ -1,0 +1,64 @@
+name: Arena
+
+options:
+  deploymentTarget:
+    iOS: "16.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"   # только iPhone
+    SDKROOT: iphoneos
+
+targets:
+  Arena:
+    type: application
+    platform: iOS
+    sources:
+      - path: Arena
+    # Info.plist генерируется XcodeGen прямо из этого блока — отдельный файл не нужен
+    info:
+      path: Arena/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: en
+        CFBundleDisplayName: Arena
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UIRequiresFullScreen: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations: {}
+        UIRequiredDeviceCapabilities: [arm64]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSCameraUsageDescription: "Для загрузки фото и видео в Arena"
+        NSMicrophoneUsageDescription: "Для голосового ввода и аудиофайлов в Arena"
+        NSPhotoLibraryUsageDescription: "Для загрузки изображений и файлов в Arena"
+    settings:
+      base:
+        PRODUCT_NAME: Arena
+        PRODUCT_BUNDLE_IDENTIFIER: com.yourname.arena  # поменяйте на свой уникальный Bundle ID
+        GENERATE_INFOPLIST_FILE: NO
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+
+schemes:
+  Arena:
+    build:
+      targets:
+        Arena: all
