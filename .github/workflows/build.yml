@@ -5,10 +5,19 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+# Отменяем устаревшие запуски в очереди: не тратим бесплатные минуты macOS зря
+concurrency:
+  group: arena-ios-build
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build unsigned Arena.ipa (iPhone)
     runs-on: macos-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
