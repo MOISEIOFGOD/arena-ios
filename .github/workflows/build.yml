@@ -1,0 +1,56 @@
+name: Build Arena.ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    name: Build unsigned Arena.ipa (iPhone)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Arena.xcodeproj from project.yml
+        run: xcodegen generate --spec project.yml
+
+      - name: Build unsigned Arena.app
+        run: |
+          xcodebuild \
+            -project Arena.xcodeproj \
+            -scheme Arena \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath .build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Pack into Payload/Arena.app -> Arena.ipa
+        run: |
+          rm -rf Payload Arena.ipa
+          mkdir -p Payload
+          cp -R .build/DerivedData/Build/Products/Release-iphoneos/Arena.app Payload/Arena.app
+          zip -qry Arena.ipa Payload
+
+      - name: Verify artifact
+        run: |
+          plutil -lint Payload/Arena.app/Info.plist
+          lipo -info Payload/Arena.app/Arena
+          ls -lh Arena.ipa
+
+      - name: Upload Arena.ipa to Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arena-ipa
+          path: Arena.ipa
+          if-no-files-found: error
+          retention-days: 30
