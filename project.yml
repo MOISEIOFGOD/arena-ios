@@ -47,7 +47,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Arena
-        PRODUCT_BUNDLE_IDENTIFIER: com.yourname.arena  # поменяйте на свой уникальный Bundle ID
+        PRODUCT_BUNDLE_IDENTIFIER: com.moiseiofgod.arena  # поменяйте на свой уникальный Bundle ID
         GENERATE_INFOPLIST_FILE: NO
         IPHONEOS_DEPLOYMENT_TARGET: "16.0"
         MARKETING_VERSION: "1.0"
