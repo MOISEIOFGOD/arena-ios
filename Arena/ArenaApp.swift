@@ -13,17 +13,42 @@ struct ArenaApp: App {
     }
 }
 
-// MARK: - Полноэкранный контейнер
+// MARK: - Корневой экран
 
 struct ContentView: View {
     private let startURL = URL(string: "https://arena.ai")!
+    @State private var isOffline = false
 
     var body: some View {
         ZStack {
             Color(uiColor: .systemBackground)
-            WebView(url: startURL)
+            WebView(url: startURL, isOffline: $isOffline)
+
+            if isOffline {
+                offlineOverlay
+            }
         }
-        .ignoresSafeArea(edges: .all) // без рамок, с учётом Safe Area / Dynamic Island
+        .ignoresSafeArea(edges: .all) // полноэкранный режим без рамок
+    }
+
+    private var offlineOverlay: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "wifi.exclamationmark")
+                .font(.system(size: 40, weight: .medium))
+            Text("Нет соединения с Arena")
+                .font(.headline)
+            Text("Проверьте интернет и попробуйте ещё раз")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button("Повторить") {
+                NotificationCenter.default.post(name: .arenaReload, object: nil)
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground))
     }
 }
 
@@ -31,6 +56,7 @@ struct ContentView: View {
 
 struct WebView: UIViewRepresentable {
     let url: URL
+    @Binding var isOffline: Bool
 
     /// Полный User-Agent Safari на iPhone.
     /// У дефолтного WKWebView нет "Version/..." и "Safari/...",
@@ -41,8 +67,29 @@ struct WebView: UIViewRepresentable {
         return "Mozilla/5.0 (iPhone; CPU iPhone OS \(osToken) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(osVersion) Mobile/15E148 Safari/604.1"
     }()
 
+    /// Гарантируем viewport-fit=cover, чтобы сайт мог корректно использовать
+    /// env(safe-area-inset-*) под Dynamic Island — без нативных inset'ов,
+    /// которые смещали координаты нажатий на шторке и оверлеях.
+    private static let viewportScript: WKUserScript = {
+        let js = """
+        (function () {
+            var m = document.querySelector('meta[name="viewport"]');
+            if (!m) {
+                m = document.createElement('meta');
+                m.setAttribute('name', 'viewport');
+                (document.head || document.documentElement).appendChild(m);
+            }
+            var c = m.getAttribute('content') || '';
+            if (c.indexOf('viewport-fit=') === -1) {
+                m.setAttribute('content', (c ? c + ', ' : '') + 'width=device-width, initial-scale=1, viewport-fit=cover');
+            }
+        })();
+        """
+        return WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+    }()
+
     func makeCoordinator() -> Coordinator {
-        Coordinator()
+        Coordinator(isOffline: $isOffline)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -51,40 +98,45 @@ struct WebView: UIViewRepresentable {
         configuration.websiteDataStore = .default()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        configuration.userContentController.addUserScript(Self.viewportScript)
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.customUserAgent = Self.safariUserAgent
-        webView.allowsBackForwardNavigationGestures = true // свайпы назад/вперёд
+
+        // Системный свайп «назад» на самом сайте отключаем: он конфликтовал
+        // с левой шторкой (залипание и перехват нажатий).
+        // На внешних страницах входа (Google/Apple) он включается в didFinish.
+        webView.allowsBackForwardNavigationGestures = false
         webView.allowsLinkPreview = false
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
-        // Контент не заезжает под Dynamic Island / статус-бар / home indicator,
-        // при этом WebView занимает весь экран.
-        webView.scrollView.contentInsetAdjustmentBehavior = .automatic
+
+        // Без нативного safe-area inset: координаты тапов совпадают с отрисовкой,
+        // вкладки и пункты шторки нажимаются точно.
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+
+        // Без «пружины» по краям и без UIRefreshControl:
+        // окно не сдвигается целиком вверх/вниз, фиксированные панели не прыгают.
+        webView.scrollView.bounces = false
 
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
-
-        // Pull-to-refresh
-        let refreshControl = UIRefreshControl()
-        refreshControl.addTarget(
-            context.coordinator,
-            action: #selector(Coordinator.handleRefresh(_:)),
-            for: .valueChanged
-        )
-        webView.scrollView.refreshControl = refreshControl
-
         context.coordinator.webView = webView
-        context.coordinator.refreshControl = refreshControl
 
         webView.load(URLRequest(url: url))
         return webView
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
-        // Не пересоздаём WebView при ререндерах SwiftUI: сессия и история не сбрасываются.
+        // WebView не пересоздаём: сессия, куки и история остаются нетронутыми.
     }
+}
+
+// MARK: - Уведомление о повторной загрузке
+
+extension Notification.Name {
+    static let arenaReload = Notification.Name("arenaReload")
 }
 
 // MARK: - Делегаты
@@ -92,22 +144,47 @@ struct WebView: UIViewRepresentable {
 extension WebView {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         weak var webView: WKWebView?
-        weak var refreshControl: UIRefreshControl?
+        private let isOffline: Binding<Bool>
 
-        @objc func handleRefresh(_ sender: UIRefreshControl) {
+        init(isOffline: Binding<Bool>) {
+            self.isOffline = isOffline
+            super.init()
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(reloadPage),
+                name: .arenaReload,
+                object: nil
+            )
+        }
+
+        deinit {
+            NotificationCenter.default.removeObserver(self)
+        }
+
+        @objc private func reloadPage() {
+            isOffline.wrappedValue = false
             webView?.reload()
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            refreshControl?.endRefreshing()
+            isOffline.wrappedValue = false
+            let host = webView.url?.host?.lowercased() ?? ""
+            let isArena = host == "arena.ai" || host.hasSuffix(".arena.ai")
+            webView.allowsBackForwardNavigationGestures = !isArena
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            refreshControl?.endRefreshing()
+            handleFailure(error)
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            refreshControl?.endRefreshing()
+            handleFailure(error)
+        }
+
+        private func handleFailure(_ error: Error) {
+            // -999 = отмена навигации при редиректах, это не отсутствие сети.
+            guard (error as NSError).code != NSURLErrorCancelled else { return }
+            isOffline.wrappedValue = true
         }
 
         /// Редиректы в сторонние схемы (OAuth-возврат) отдаём системе.
